@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FriendsSessionState } from "../../types";
+import PoseReferenceGallery from "../../pose-reference-gallery";
 import { broadcastFriendsEvent } from "@/lib/supabase/browser";
 
 export default function JoinFriendsPage() {
@@ -65,6 +66,12 @@ export default function JoinFriendsPage() {
   );
 
   const host = session.participants.find((participant) => participant.participant_role === "HOST");
+  const hostSubmitted = host?.participant_status === "SUBMITTED";
+  const hostPhotos = hostSubmitted
+    ? session.photos
+      .filter((photo) => photo.participant_id === host.id)
+      .sort((a, b) => a.photo_index - b.photo_index)
+    : [];
   const hasJoinedAsFriend = Boolean(
     session.current_participant_id
     && session.current_participant_id !== session.host_participant_id,
@@ -87,6 +94,14 @@ export default function JoinFriendsPage() {
               <strong>{session.session_name || "Friends photobooth"}</strong>
               <span>{session.photos_per_participant} photos · {session.selected_layout.replace("-", " ")} layout</span>
             </div>
+            <PoseReferenceGallery
+              photos={hostPhotos}
+              photoCount={session.photos_per_participant}
+              hostName={host?.display_name ?? "your friend"}
+              hostSubmitted={hostSubmitted}
+              title="Your pose inspiration"
+              description="Use these submitted photos as pose references, or make each shot your own."
+            />
             <button
               className="friends-submit"
               onClick={() => hasJoinedAsFriend
@@ -102,6 +117,14 @@ export default function JoinFriendsPage() {
           <h1 style={{ fontFamily: "Georgia, serif", fontSize: 42 }}>{session.session_name || "Friends photobooth"}</h1>
           <p>{host?.display_name ?? "A friend"} has started a remote photo session.</p>
           <p><strong>{session.photos_per_participant} photographs</strong> · {session.participant_limit} participant limit · {session.selected_layout.replace("-", " ")} layout</p>
+          <PoseReferenceGallery
+            photos={hostPhotos}
+            photoCount={session.photos_per_participant}
+            hostName={host?.display_name ?? "your friend"}
+            hostSubmitted={hostSubmitted}
+            title="Your pose inspiration"
+            description="These photos are here to help you match your friend’s poses. Feel free to add your own twist."
+          />
           {session.current_participant_id ? (
             <button className="friends-submit" onClick={() => router.push(`/friends/session/${params.token}/capture`)}>Continue to photobooth</button>
           ) : (

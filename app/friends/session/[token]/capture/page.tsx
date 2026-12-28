@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FriendsSessionState } from "../../../types";
+import PoseReferenceGallery from "../../../pose-reference-gallery";
 import { broadcastFriendsEvent, getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 interface LocalPhoto {
@@ -162,6 +163,15 @@ export default function FriendsCapturePage() {
 
   if (!session) return <main className="friends-page"><div className="friends-loading">Loading photobooth…</div></main>;
   const required = session.photos_per_participant;
+  const currentParticipant = session.participants.find((participant) => participant.id === session.current_participant_id);
+  const host = session.participants.find((participant) => participant.id === session.host_participant_id);
+  const hostSubmitted = host?.participant_status === "SUBMITTED";
+  const hostPhotos = currentParticipant?.participant_role === "FRIEND" && hostSubmitted
+    ? session.photos
+      .filter((photo) => photo.participant_id === host.id)
+      .sort((a, b) => a.photo_index - b.photo_index)
+    : [];
+  const activePhotoIndex = Math.min(retakeIndex ?? photos.length, Math.max(0, required - 1)) + 1;
   return (
     <main className="friends-page">
       <nav className="friends-nav">
@@ -173,6 +183,17 @@ export default function FriendsCapturePage() {
         {error && <div className="friends-error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
         <div className="friends-camera-grid">
           <section className="friends-card">
+            {currentParticipant?.participant_role === "FRIEND" && (
+              <PoseReferenceGallery
+                photos={hostPhotos}
+                photoCount={required}
+                hostName={host?.display_name ?? "your friend"}
+                hostSubmitted={hostSubmitted}
+                title={host?.display_name ? `Match ${host.display_name}’s pose!` : "Match your friend’s pose!"}
+                description={`Pose ${activePhotoIndex} of ${required} is your reference for this shot. You can view the other poses below.`}
+                activePhotoIndex={activePhotoIndex}
+              />
+            )}
             <div className={`friends-camera mirror`}>
               <video ref={videoRef} muted playsInline />
               {cameraState !== "ready" && (

@@ -9,15 +9,10 @@ export async function GET(
 ) {
   try {
     const { token, photoId } = await context.params;
-    const participantAccess = await getParticipantCookie(token);
-    if (!participantAccess) {
-      return NextResponse.json({ error: "Join this session to view its photographs." }, { status: 401 });
-    }
-
     const admin = getSupabaseAdmin();
     const { data: session, error: sessionError } = await admin
       .from("friends_sessions")
-      .select("id,session_status")
+      .select("id,session_status,expires_at,host_participant_id")
       .eq("session_token_hash", hmacToken(token))
       .maybeSingle();
     if (sessionError) throw new Error(sessionError.message);
@@ -25,23 +20,50 @@ export async function GET(
       return NextResponse.json({ error: "This session is unavailable." }, { status: 404 });
     }
 
-    const { data: participant, error: participantError } = await admin
-      .from("friends_participants")
-      .select("id")
-      .eq("session_id", session.id)
-      .eq("access_hash", hmacToken(participantAccess))
-      .maybeSingle();
-    if (participantError) throw new Error(participantError.message);
-    if (!participant) return NextResponse.json({ error: "Participant authorization is invalid." }, { status: 403 });
+    const participantAccess = await getParticipantCookie(token);
+    let authorizedParticipant = false;
+    if (participantAccess) {
+      const { data: participant, error: participantError } = await admin
+        .from("friends_participants")
+        .select("id")
+        .eq("session_id", session.id)
+        .eq("access_hash", hmacToken(participantAccess))
+        .maybeSingle();
+      if (participantError) throw new Error(participantError.message);
+      if (!participant) return NextResponse.json({ error: "Participant authorization is invalid." }, { status: 403 });
+      authorizedParticipant = true;
+    } else if (
+      session.session_status === "EXPIRED"
+      || new Date(session.expires_at).getTime() <= Date.now()
+    ) {
+      return NextResponse.json({ error: "This invitation has expired." }, { status: 410 });
+    }
 
     const { data: photo, error: photoError } = await admin
       .from("friends_photos")
-      .select("storage_path")
+      .select("participant_id,storage_path")
       .eq("id", photoId)
       .eq("session_id", session.id)
       .maybeSingle();
     if (photoError) throw new Error(photoError.message);
     if (!photo) return NextResponse.json({ error: "Photo not found." }, { status: 404 });
+
+    if (!authorizedParticipant) {
+      if (photo.participant_id !== session.host_participant_id) {
+        return NextResponse.json({ error: "Join this session to view its photographs." }, { status: 401 });
+      }
+
+      const { data: host, error: hostError } = await admin
+        .from("friends_participants")
+        .select("participant_status")
+        .eq("session_id", session.id)
+        .eq("id", session.host_participant_id)
+        .maybeSingle();
+      if (hostError) throw new Error(hostError.message);
+      if (host?.participant_status !== "SUBMITTED") {
+        return NextResponse.json({ error: "Join this session to view its photographs." }, { status: 401 });
+      }
+    }
 
     const { data: file, error: downloadError } = await admin.storage
       .from("friends-sessions")
