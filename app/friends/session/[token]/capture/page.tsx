@@ -82,9 +82,17 @@ export default function FriendsCapturePage() {
   const capture = async (replaceIndex: number | null = null) => {
     const video = videoRef.current;
     if (!video || video.readyState < 2) return;
+    const sourceWidth = video.videoWidth;
+    const sourceHeight = video.videoHeight;
+    if (!sourceWidth || !sourceHeight) {
+      setError("The camera frame is not ready yet. Please try capturing again.");
+      return;
+    }
+
+    const scale = Math.min(1, 1280 / Math.max(sourceWidth, sourceHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = 1280;
-    canvas.height = 720;
+    canvas.width = Math.round(sourceWidth * scale);
+    canvas.height = Math.round(sourceHeight * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.translate(canvas.width, 0);
