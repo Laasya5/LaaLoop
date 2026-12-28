@@ -60,32 +60,6 @@ function drawContained(
   );
 }
 
-function drawCovered(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-) {
-  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-  const sourceWidth = width / scale;
-  const sourceHeight = height / scale;
-  const sourceX = (image.naturalWidth - sourceWidth) / 2;
-  const sourceY = (image.naturalHeight - sourceHeight) / 2;
-  ctx.drawImage(
-    image,
-    sourceX,
-    sourceY,
-    sourceWidth,
-    sourceHeight,
-    x,
-    y,
-    width,
-    height,
-  );
-}
-
 function drawCompositionHeader(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -201,7 +175,7 @@ function drawPairedPolaroid(
     ctx.fillStyle = "#e8e1d5";
     ctx.fillRect(sectionX, sectionY, sectionWidth, sectionHeight);
     if (slot.image) {
-      drawCovered(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight);
+      drawContained(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight);
     } else {
       ctx.fillStyle = "#665b4d";
       ctx.font = "500 18px Arial, sans-serif";

@@ -190,9 +190,11 @@ export default function FriendsResultsPage() {
         <div className="friends-results-grid">
           <section>
             {previewUrl
-              ? <button className="friends-result-preview" onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")} title="Open full-size preview" style={{ cursor: "zoom-in", border: 0, padding: 0 }}>
-                  <Image src={previewUrl} alt="Combined friends photobooth layout" width={selectedLayout === "horizontal-strip" ? 1800 : 1200} height={selectedLayout === "horizontal-strip" ? 1000 : 1800} unoptimized style={{ width: "100%", height: "auto", display: "block" }} />
-                </button>
+              ? <div className={`friends-result-preview-scroll${selectedLayout === "horizontal-strip" ? " friends-result-preview-scroll-horizontal" : ""}`}>
+                  <button className="friends-result-preview" onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")} title="Open full-size preview" style={{ cursor: "zoom-in", border: 0, padding: 0 }}>
+                    <Image className="friends-result-preview-image" src={previewUrl} alt="Combined friends photobooth layout" width={selectedLayout === "horizontal-strip" ? 1800 : 1200} height={selectedLayout === "horizontal-strip" ? 1000 : 1800} unoptimized />
+                  </button>
+                </div>
               : <div className="friends-loading">Preparing your combined layout…</div>}
           </section>
           <aside className="friends-card">

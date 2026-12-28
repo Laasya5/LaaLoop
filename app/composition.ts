@@ -51,7 +51,16 @@ function drawPhoto(
 
   const innerWidth = width - frame * 2;
   const innerHeight = height - frame * 2 - (config.frame === "polaroid" ? frame * 2 : 0);
-  ctx.drawImage(image, -innerWidth / 2, -innerHeight / 2 - (config.frame === "polaroid" ? frame : 0), innerWidth, innerHeight);
+  const scale = Math.min(innerWidth / image.naturalWidth, innerHeight / image.naturalHeight);
+  const imageWidth = image.naturalWidth * scale;
+  const imageHeight = image.naturalHeight * scale;
+  ctx.drawImage(
+    image,
+    -imageWidth / 2,
+    -innerHeight / 2 - (config.frame === "polaroid" ? frame : 0) + (innerHeight - imageHeight) / 2,
+    imageWidth,
+    imageHeight,
+  );
   ctx.restore();
 
   if (config.timestamp) {
@@ -62,6 +71,36 @@ function drawPhoto(
     ctx.fillText("MEMORY " + String(photoIndex + 1).padStart(2, "0"), x + width / 2, y + height - 9, width * 0.8);
     ctx.restore();
   }
+}
+
+export function drawVideoCover(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  const sourceWidth = video.videoWidth;
+  const sourceHeight = video.videoHeight;
+  if (!sourceWidth || !sourceHeight || width <= 0 || height <= 0) {
+    throw new Error("The camera dimensions are unavailable.");
+  }
+
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const cropWidth = width / scale;
+  const cropHeight = height / scale;
+  ctx.drawImage(
+    video,
+    (sourceWidth - cropWidth) / 2,
+    (sourceHeight - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    x,
+    y,
+    width,
+    height,
+  );
 }
 
 export function startCanvasRenderer(
@@ -85,22 +124,13 @@ export function startCanvasRenderer(
     ctx.fillStyle = "#2d2b27";
     ctx.fillRect(0, 0, width, height);
 
-    if (video.readyState >= 2) {
-      const videoRatio = video.videoWidth / video.videoHeight;
-      let dw = width, dh = height, dx = 0, dy = 0;
-      if (videoRatio > width / height) {
-        dw = height * videoRatio;
-        dx = (width - dw) / 2;
-      } else {
-        dh = width / videoRatio;
-        dy = (height - dh) / 2;
-      }
+    if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
       ctx.save();
       if (config.mirror) {
         ctx.translate(width, 0);
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(video, dx, dy, dw, dh);
+      drawVideoCover(ctx, video, 0, 0, width, height);
       ctx.restore();
     }
 

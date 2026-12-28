@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, Square } from "lucide-react";
-import { combineWithAudio, selectMimeType, startCanvasRenderer } from "../../composition";
+import { combineWithAudio, drawVideoCover, selectMimeType, startCanvasRenderer } from "../../composition";
 import { loadConfig, setSessionResult } from "../../session-store";
 import { CapturedPhoto } from "../../types";
 
@@ -55,7 +55,7 @@ export default function RecordSession() {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    drawVideoCover(ctx, video, 0, 0, canvas.width, canvas.height);
     ctx.restore();
 
     const blob = await new Promise<Blob>((resolve, reject) => {
