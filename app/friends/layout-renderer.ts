@@ -1,8 +1,12 @@
 import { FriendsLayout, FriendsParticipant, FriendsPhoto } from "./types";
+import { drawDecorations, getPhotoFilterCss } from "../photo-export";
+import { PhotoDecoration, PhotoFilter } from "../types";
 
 export interface CollaborativeLayoutOptions {
   background: string;
   border: string;
+  photoFilter: PhotoFilter;
+  decoration: PhotoDecoration;
   layout: FriendsLayout;
   sessionName: string;
   title?: string;
@@ -11,6 +15,10 @@ export interface CollaborativeLayoutOptions {
 
 export const pairedCaptionKey = (photoIndex: number) => `pair:${photoIndex}`;
 export const photoCaptionKey = (photoId: string) => `photo:${photoId}`;
+
+function readableTextColor(background: string) {
+  return ["#292923", "#171717"].includes(background.toLowerCase()) ? "#fffdf7" : "#554638";
+}
 
 interface ParticipantPhotoGroup {
   participant: FriendsParticipant;
@@ -47,10 +55,13 @@ function drawContained(
   y: number,
   width: number,
   height: number,
+  photoFilter: PhotoFilter,
 ) {
   const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
   const drawWidth = image.naturalWidth * scale;
   const drawHeight = image.naturalHeight * scale;
+  ctx.save();
+  ctx.filter = getPhotoFilterCss(photoFilter);
   ctx.drawImage(
     image,
     x + (width - drawWidth) / 2,
@@ -58,6 +69,7 @@ function drawContained(
     drawWidth,
     drawHeight,
   );
+  ctx.restore();
 }
 
 function drawCompositionHeader(
@@ -71,12 +83,12 @@ function drawCompositionHeader(
   ctx.drawImage(logo, (width - logoWidth) / 2, 4, logoWidth, logoHeight);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#77624e";
+  ctx.fillStyle = options.background.toLowerCase() === "#292923" ? "#d2c8b9" : "#77624e";
   ctx.font = "600 13px Arial, sans-serif";
   ctx.fillText("FRIENDS PHOTOBOOTH", width / 2, 96);
   const title = options.title ?? options.sessionName;
   if (title) {
-    ctx.fillStyle = "#26231f";
+    ctx.fillStyle = options.background.toLowerCase() === "#292923" ? "#fffdf7" : "#26231f";
     ctx.font = `600 ${Math.min(42, Math.max(26, Math.round(width / 48)))}px Georgia, serif`;
     ctx.fillText(title, width / 2, 132, Math.max(1, width - 48));
   }
@@ -92,6 +104,7 @@ function drawPolaroid(
   caption: string,
   paperColor: string,
   rotation = 0,
+  photoFilter: PhotoFilter = "color",
 ) {
   const safeInset = rotation
     ? Math.ceil(Math.max(width, height) * Math.sin(Math.abs(rotation)) / 2) + 2
@@ -118,8 +131,8 @@ function drawPolaroid(
   ctx.strokeStyle = "rgba(90, 72, 53, .13)";
   ctx.lineWidth = 1;
   ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardWidth - 1, cardHeight - 1);
-  drawContained(ctx, image, cardX + edge, cardY + edge, cardWidth - edge * 2, imageHeight);
-  ctx.fillStyle = "#554638";
+  drawContained(ctx, image, cardX + edge, cardY + edge, cardWidth - edge * 2, imageHeight, photoFilter);
+  ctx.fillStyle = readableTextColor(paperColor);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `italic 500 ${Math.max(17, Math.min(26, Math.round(cardWidth * 0.04)))}px Georgia, serif`;
@@ -137,6 +150,7 @@ function drawPairedPolaroid(
   caption: string,
   paperColor: string,
   orientation: "side-by-side" | "top-bottom",
+  photoFilter: PhotoFilter,
 ) {
   const edge = 20;
   const captionHeight = 86;
@@ -175,7 +189,7 @@ function drawPairedPolaroid(
     ctx.fillStyle = "#e8e1d5";
     ctx.fillRect(sectionX, sectionY, sectionWidth, sectionHeight);
     if (slot.image) {
-      drawContained(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight);
+      drawContained(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight, photoFilter);
     } else {
       ctx.fillStyle = "#665b4d";
       ctx.font = "500 18px Arial, sans-serif";
@@ -185,7 +199,7 @@ function drawPairedPolaroid(
     }
   });
 
-  ctx.fillStyle = "#554638";
+  ctx.fillStyle = readableTextColor(paperColor);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `italic 500 ${Math.max(17, Math.min(26, Math.round(width * 0.04)))}px Georgia, serif`;
@@ -319,6 +333,7 @@ async function makePairedStrip(
   ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
 
+  drawDecorations(ctx, width, height, options.decoration);
   drawCompositionHeader(ctx, width, options, logo);
 
   frames.forEach((frame, frameIndex) => {
@@ -340,10 +355,11 @@ async function makePairedStrip(
       caption,
       options.border || "#fffdf7",
       orientation,
+      options.photoFilter,
     );
   });
 
-  ctx.fillStyle = "#777064";
+  ctx.fillStyle = readableTextColor(options.background);
   ctx.font = "500 15px Arial, sans-serif";
   ctx.fillText(
     groups.map((group) => group.participant.display_name).join("  ·  "),
@@ -438,6 +454,7 @@ export async function makeCollaborativeLayout(
   ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
 
+  drawDecorations(ctx, width, height, options.decoration);
   drawCompositionHeader(ctx, width, options, logo);
 
   const columnOffset = new Map<number, number>();
@@ -474,10 +491,11 @@ export async function makeCollaborativeLayout(
       caption,
       options.border || "#fffdf7",
       rotation,
+      options.photoFilter,
     );
   });
 
-  ctx.fillStyle = "#777064";
+  ctx.fillStyle = readableTextColor(options.background);
   ctx.font = "500 15px Arial, sans-serif";
   ctx.fillText(
     groups.map((group) => group.participant.display_name).join("  ·  "),

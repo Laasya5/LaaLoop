@@ -37,6 +37,7 @@ export const defaultConfig: PhotoboothConfig = {
   customY: 12,
   layoutBackground: "cream",
   decoration: "none",
+  photoFilter: "color",
 };
 
 export function saveConfig(config: PhotoboothConfig) {

@@ -1,4 +1,4 @@
-import { CapturedPhoto, LayoutType, PhotoboothConfig } from "./types";
+import { CapturedPhoto, LayoutType, PhotoFilter, PhotoboothConfig } from "./types";
 
 interface CardSize {
   width: number;
@@ -63,6 +63,12 @@ function framePadding(width: number, config: PhotoboothConfig) {
 function photoCaption(photo: CapturedPhoto, config: PhotoboothConfig, index: number) {
   if (photo.caption !== undefined) return photo.caption.trim();
   return config.title.trim() || `Memory ${String(index + 1).padStart(2, "0")}`;
+}
+
+export function getPhotoFilterCss(filter: PhotoFilter) {
+  if (filter === "black-and-white") return "grayscale(1)";
+  if (filter === "warm") return "sepia(.35) saturate(1.15)";
+  return "none";
 }
 
 function frameFooter(width: number, config: PhotoboothConfig, hasCaption: boolean) {
@@ -132,6 +138,7 @@ function drawFramedPhoto(
   roundedRectPath(ctx, imageX, imageY, imageWidth, imageHeight, config.frame === "borderless" ? 0 : config.cornerRadius);
   ctx.save();
   ctx.clip();
+  ctx.filter = getPhotoFilterCss(config.photoFilter);
   const sourceAspectRatio = image.naturalWidth / image.naturalHeight;
   let sourceX = 0;
   let sourceY = 0;
@@ -145,6 +152,7 @@ function drawFramedPhoto(
     sourceY = (image.naturalHeight - sourceHeight) / 2;
   }
   ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, imageX, imageY, imageWidth, imageHeight);
+  ctx.filter = "none";
   ctx.restore();
 
   if (config.frame === "polaroid") {
@@ -208,7 +216,7 @@ function drawFilmPerforations(ctx: CanvasRenderingContext2D, width: number, heig
   }
 }
 
-function drawDecorations(ctx: CanvasRenderingContext2D, width: number, height: number, decoration: PhotoboothConfig["decoration"]) {
+export function drawDecorations(ctx: CanvasRenderingContext2D, width: number, height: number, decoration: PhotoboothConfig["decoration"]) {
   if (decoration === "none") return;
   const points = [
     [34, 48], [width - 34, 54], [42, height - 48], [width - 42, height - 52],

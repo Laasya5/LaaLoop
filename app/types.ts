@@ -4,6 +4,7 @@ export type AnimationType = "pop" | "slide" | "fade" | "none";
 export type OverlayBehavior = "remain" | "disappear" | "accumulate";
 export type LayoutBackground = "cream" | "blush" | "sage" | "midnight" | "lavender" | "sky" | "butter" | "white";
 export type PhotoDecoration = "none" | "sparkles" | "stars" | "hearts" | "confetti" | "flowers" | "washi" | "doodles";
+export type PhotoFilter = "color" | "black-and-white" | "warm";
 
 export interface PhotoboothConfig {
   layout: LayoutType;
@@ -29,6 +30,7 @@ export interface PhotoboothConfig {
   customY: number;
   layoutBackground: LayoutBackground;
   decoration: PhotoDecoration;
+  photoFilter: PhotoFilter;
 }
 
 export interface CapturedPhoto {

@@ -22,17 +22,33 @@ export default function Home() {
             <Link href="/friends/setup" className="secondary-hero-button"><Sparkles size={17} /> Friends photobooth</Link>
             <a href="#how" className="text-button">How it works</a>
           </div>
-          <div className="privacy-line"><LockKeyhole size={15} /> Private by default. Nothing is uploaded.</div>
+          <div className="privacy-line"><LockKeyhole size={15} /> Solo media stays on this device.</div>
         </div>
-        <div className="hero-visual" aria-label="Example photobooth preview">
-          <div className="tape tape-left" />
-          <div className="camera-card"><div className="camera-face">
-            <div className="camera-light" />
-            <div className="mini-photo mini-one">MEMORY<br /><span>01</span></div>
-            <div className="mini-photo mini-two">MEMORY<br /><span>02</span></div>
-            <div className="face-caption">the best kind of chaos</div>
-          </div></div>
-          <div className="film-card"><div className="film-perforation">● ● ● ● ●</div><div className="film-frame">LaaLoop 01</div></div>
+        <div className="hero-visual" role="group" aria-label="Illustrated photobooth memories">
+          <figure className="hero-memory hero-memory-strip hero-memory-strip-one">
+            <div className="hero-memory-image">
+              <Image src="/home/friends-strip-illustration.jpg" alt="Four-frame illustrated photobooth strip of two friends" fill sizes="(max-width: 900px) 44vw, 18vw" />
+            </div>
+            <figcaption>four frames, lots of fun</figcaption>
+          </figure>
+          <figure className="hero-memory hero-memory-strip hero-memory-strip-two">
+            <div className="hero-memory-image">
+              <Image src="/home/friends-strip-poses.jpg" alt="Hand-drawn friends posing together in a photobooth strip" fill sizes="(max-width: 900px) 44vw, 17vw" />
+            </div>
+            <figcaption>match my pose!</figcaption>
+          </figure>
+          <figure className="hero-memory hero-memory-horizontal">
+            <div className="hero-memory-image">
+              <Image src="/home/friends-art-card.jpg" alt="Hand-drawn postcard of two friends smiling together" fill sizes="(max-width: 900px) 44vw, 25vw" />
+            </div>
+            <figcaption>friends in every frame</figcaption>
+          </figure>
+          <figure className="hero-memory hero-memory-square">
+            <div className="hero-memory-image">
+              <Image src="/home/friends-caricature.jpg" alt="Hand-drawn caricature portrait of two friends" fill sizes="(max-width: 900px) 44vw, 20vw" loading="eager" />
+            </div>
+            <figcaption>a little keepsake</figcaption>
+          </figure>
         </div>
       </section>
       <section className="steps" id="how">
@@ -40,7 +56,7 @@ export default function Home() {
         <div><span>02</span><h3>Strike a pose</h3><p>Photos arrive automatically with your live video.</p></div>
         <div><span>03</span><h3>Keep the feeling</h3><p>Download the full memory and every photograph.</p></div>
       </section>
-      <footer className="footer" id="privacy"><Image className="brand-logo" src="/laaloop-logo.png" alt="LaaLoop" width={1152} height={768} /><p><LockKeyhole size={14} /> Your media stays on this device.</p></footer>
+      <footer className="footer" id="privacy"><Image className="brand-logo" src="/laaloop-logo.png" alt="LaaLoop" width={1152} height={768} /><p><LockKeyhole size={14} /> Solo stays local; Friends photos are stored privately for sharing.</p></footer>
     </main>
   );
 }

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, RefreshCcw, Trash2 } from "lucide-react";
 import { clearSessionResult, defaultConfig, getSessionResult, saveConfig, SessionResult } from "../session-store";
-import { makeFramedPhoto, makePhotoLayout } from "../photo-export";
+import { getPhotoFilterCss, makeFramedPhoto, makePhotoLayout } from "../photo-export";
 import { LayoutType, PhotoboothConfig } from "../types";
 
 const layouts: { id: LayoutType; name: string }[] = [
@@ -21,7 +21,7 @@ const layouts: { id: LayoutType; name: string }[] = [
 export default function ResultsPage() {
   const router = useRouter();
   const [result] = useState<SessionResult | null>(() => getSessionResult());
-  const [config, setConfig] = useState<PhotoboothConfig>(() => getSessionResult()?.config ?? defaultConfig);
+  const [config, setConfig] = useState<PhotoboothConfig>(() => ({ ...defaultConfig, ...getSessionResult()?.config }));
   const [photoCaptions, setPhotoCaptions] = useState<Record<string, string>>({});
   const [downloadError, setDownloadError] = useState("");
   const [exportingLayout, setExportingLayout] = useState(false);
@@ -150,7 +150,7 @@ export default function ResultsPage() {
               {result.photos.map((photo, index) => (
                 <div className="photo-item" key={photo.id}>
                   <button className="photo-card" onClick={() => void downloadPhoto(index)} title="Download photo" style={{ cursor: "pointer" }}>
-                    <Image src={photo.dataUrl} alt={`Download photo ${index + 1}`} width={320} height={240} unoptimized />
+                    <Image src={photo.dataUrl} alt={`Download photo ${index + 1}`} width={320} height={240} unoptimized style={{ filter: getPhotoFilterCss(config.photoFilter) }} />
                   </button>
                   <label className="control photo-caption-control">Caption {index + 1}
                     <input
@@ -202,6 +202,11 @@ export default function ResultsPage() {
                 </select>
               </label>
             </div>
+            <label className="control">Photo color
+              <select value={config.photoFilter} onChange={(e) => updateConfig({ photoFilter: e.target.value as PhotoboothConfig["photoFilter"] })}>
+                <option value="color">Full color</option><option value="black-and-white">Black &amp; white</option><option value="warm">Warm vintage</option>
+              </select>
+            </label>
             <label className="control">Session title · default photo caption
               <input value={config.title} onChange={(e) => updateConfig({ title: e.target.value })} maxLength={48} />
             </label>
