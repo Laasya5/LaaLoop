@@ -1,6 +1,6 @@
 "use client";
 
-import { CapturedPhoto, PhotoboothConfig } from "./types";
+import { CapturedPhoto, PhotoFilter, PhotoboothConfig } from "./types";
 
 export interface SessionResult {
   videoBlob: Blob | null;
@@ -37,7 +37,23 @@ export const defaultConfig: PhotoboothConfig = {
   customY: 12,
   layoutBackground: "cream",
   decoration: "none",
-  photoFilter: "color",
+  photoFilter: "original",
+  resultTheme: "classic-polaroid",
+};
+
+const savedPhotoFilters: Record<string, PhotoFilter> = {
+  color: "original",
+  "black-and-white": "classic-bw",
+  warm: "vintage-film",
+  original: "original",
+  "classic-bw": "classic-bw",
+  "vintage-film": "vintage-film",
+  "warm-retro": "warm-retro",
+  "soft-sepia": "soft-sepia",
+  "cool-film": "cool-film",
+  "dreamy-fade": "dreamy-fade",
+  "high-contrast": "high-contrast",
+  "faded-memories": "faded-memories",
 };
 
 export function saveConfig(config: PhotoboothConfig) {
@@ -47,7 +63,12 @@ export function saveConfig(config: PhotoboothConfig) {
 export function loadConfig(): PhotoboothConfig {
   if (typeof window === "undefined") return defaultConfig;
   try {
-    return { ...defaultConfig, ...JSON.parse(sessionStorage.getItem("photobooth-config") || "{}") };
+    const savedConfig = JSON.parse(sessionStorage.getItem("photobooth-config") || "{}") as Partial<PhotoboothConfig> & { photoFilter?: string };
+    return {
+      ...defaultConfig,
+      ...savedConfig,
+      photoFilter: savedPhotoFilters[savedConfig.photoFilter ?? ""] ?? defaultConfig.photoFilter,
+    };
   } catch {
     return defaultConfig;
   }

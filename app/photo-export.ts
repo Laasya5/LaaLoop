@@ -1,4 +1,5 @@
-import { CapturedPhoto, LayoutType, PhotoFilter, PhotoboothConfig } from "./types";
+import { CapturedPhoto, LayoutType, PhotoboothConfig } from "./types";
+import { applyPhotoFilter, drawResultThemeAccents } from "./result-themes";
 
 interface CardSize {
   width: number;
@@ -65,16 +66,57 @@ function photoCaption(photo: CapturedPhoto, config: PhotoboothConfig, index: num
   return config.title.trim() || `Memory ${String(index + 1).padStart(2, "0")}`;
 }
 
-export function getPhotoFilterCss(filter: PhotoFilter) {
-  if (filter === "black-and-white") return "grayscale(1)";
-  if (filter === "warm") return "sepia(.35) saturate(1.15)";
-  return "none";
+function drawFilteredCover(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  filter: PhotoboothConfig["photoFilter"],
+  seed: number,
+  pixelScale = 1,
+) {
+  const outputWidth = Math.max(1, Math.round(width * pixelScale));
+  const outputHeight = Math.max(1, Math.round(height * pixelScale));
+  const buffer = document.createElement("canvas");
+  buffer.width = outputWidth;
+  buffer.height = outputHeight;
+  const bufferContext = buffer.getContext("2d", { willReadFrequently: true });
+  if (!bufferContext) throw new Error("Could not prepare the filtered photo.");
+
+  const sourceAspect = image.naturalWidth / image.naturalHeight;
+  const targetAspect = outputWidth / outputHeight;
+  let sourceX = 0;
+  let sourceY = 0;
+  let sourceWidth = image.naturalWidth;
+  let sourceHeight = image.naturalHeight;
+  if (sourceAspect > targetAspect) {
+    sourceWidth = image.naturalHeight * targetAspect;
+    sourceX = (image.naturalWidth - sourceWidth) / 2;
+  } else {
+    sourceHeight = image.naturalWidth / targetAspect;
+    sourceY = (image.naturalHeight - sourceHeight) / 2;
+  }
+  bufferContext.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, outputWidth, outputHeight);
+  if (filter !== "original") {
+    const pixels = bufferContext.getImageData(0, 0, outputWidth, outputHeight);
+    applyPhotoFilter(pixels, filter, seed);
+    bufferContext.putImageData(pixels, 0, 0);
+  }
+  ctx.drawImage(buffer, x, y, width, height);
 }
 
 function frameFooter(width: number, config: PhotoboothConfig, hasCaption: boolean) {
   const padding = framePadding(width, config);
   if (config.frame === "polaroid") return width * 0.16;
   return hasCaption ? Math.max(padding, width * 0.14) : padding;
+}
+
+function getExportScale(width: number, height: number) {
+  const scale = Math.min(2, 16000 / width, 16000 / height, Math.sqrt(32_000_000 / (width * height)));
+  if (scale < 1) throw new Error("This photo layout is too large to export at high quality.");
+  return scale;
 }
 
 function getCardSize(
@@ -102,7 +144,8 @@ function drawFramedPhoto(
   width: number,
   rotation = 0,
   imageAspectRatio?: number,
-  reserveCaption = false
+  reserveCaption = false,
+  pixelScale = 1,
 ) {
   const caption = photoCaption(photo, config, index);
   const hasCaption = caption.length > 0 || reserveCaption;
@@ -138,21 +181,7 @@ function drawFramedPhoto(
   roundedRectPath(ctx, imageX, imageY, imageWidth, imageHeight, config.frame === "borderless" ? 0 : config.cornerRadius);
   ctx.save();
   ctx.clip();
-  ctx.filter = getPhotoFilterCss(config.photoFilter);
-  const sourceAspectRatio = image.naturalWidth / image.naturalHeight;
-  let sourceX = 0;
-  let sourceY = 0;
-  let sourceWidth = image.naturalWidth;
-  let sourceHeight = image.naturalHeight;
-  if (sourceAspectRatio > imageWidth / imageHeight) {
-    sourceWidth = image.naturalHeight * imageWidth / imageHeight;
-    sourceX = (image.naturalWidth - sourceWidth) / 2;
-  } else {
-    sourceHeight = image.naturalWidth * imageHeight / imageWidth;
-    sourceY = (image.naturalHeight - sourceHeight) / 2;
-  }
-  ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, imageX, imageY, imageWidth, imageHeight);
-  ctx.filter = "none";
+  drawFilteredCover(ctx, image, imageX, imageY, imageWidth, imageHeight, config.photoFilter, index, pixelScale);
   ctx.restore();
 
   if (config.frame === "polaroid") {
@@ -306,14 +335,16 @@ export async function makeFramedPhoto(
     logo = await loadLogo();
     const width = Math.min(1400, image.naturalWidth + framePadding(image.naturalWidth, config) * 2);
     const size = getCardSize(image, width, config, undefined, photoCaption(photo, config, index).length > 0);
+    const pixelScale = getExportScale(width, size.height);
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = size.height;
+    canvas.width = Math.ceil(width * pixelScale);
+    canvas.height = Math.ceil(size.height * pixelScale);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Could not prepare the framed photo for download.");
-    ctx.fillStyle = "#fffdf7";
+    ctx.scale(pixelScale, pixelScale);
+    ctx.fillStyle = config.layoutBackground === "midnight" ? "#171717" : "#fffdf7";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    drawFramedPhoto(ctx, image, photo, config, index, 0, 0, width);
+    drawFramedPhoto(ctx, image, photo, config, index, 0, 0, width, 0, undefined, false, pixelScale);
     const logoWidth = Math.min(160, Math.max(64, Math.round(width * 0.14)));
     const padding = framePadding(width, config);
     drawLogoBadge(ctx, logo, width - padding - logoWidth - 12, padding + 12, logoWidth);
@@ -341,22 +372,27 @@ export async function makePhotoLayout(photos: CapturedPhoto[], config: Photoboot
     const margin = 96;
     const gap = config.layout === "scrapbook" ? -34 : config.layout === "polaroids" ? 54 : 32;
     const filmBand = config.layout === "contact" ? 48 : 0;
+    const layoutWidth = Math.ceil(margin * 2 + columns * cardWidth + (columns - 1) * gap);
+    const layoutHeight = Math.ceil(margin * 2 + rows * firstCard.height + (rows - 1) * gap + filmBand * 2);
+    const pixelScale = getExportScale(layoutWidth, layoutHeight);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(margin * 2 + columns * cardWidth + (columns - 1) * gap);
-    canvas.height = Math.ceil(margin * 2 + rows * firstCard.height + (rows - 1) * gap + filmBand * 2);
+    canvas.width = Math.ceil(layoutWidth * pixelScale);
+    canvas.height = Math.ceil(layoutHeight * pixelScale);
 
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Could not prepare the photo layout for download.");
+    ctx.scale(pixelScale, pixelScale);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     const backgroundColor = getBackgroundColor(config.layoutBackground);
     ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (config.layout === "contact") drawFilmPerforations(ctx, canvas.width, canvas.height, margin, backgroundColor);
-    drawDecorations(ctx, canvas.width, canvas.height, config.decoration);
+    ctx.fillRect(0, 0, layoutWidth, layoutHeight);
+    drawResultThemeAccents(ctx, layoutWidth, layoutHeight, config.resultTheme);
+    if (config.layout === "contact") drawFilmPerforations(ctx, layoutWidth, layoutHeight, margin, backgroundColor);
+    drawDecorations(ctx, layoutWidth, layoutHeight, config.decoration);
     const logoWidth = 120;
     const logoY = config.layout === "contact" ? filmBand + 4 : 0;
-    drawLogoBadge(ctx, logo, (canvas.width - logoWidth) / 2, logoY, logoWidth);
+    drawLogoBadge(ctx, logo, (layoutWidth - logoWidth) / 2, logoY, logoWidth);
 
     images.forEach((image, index) => {
       const column = index % columns;
@@ -364,7 +400,7 @@ export async function makePhotoLayout(photos: CapturedPhoto[], config: Photoboot
       const x = margin + column * (cardWidth + gap);
       const y = margin + filmBand + row * (firstCard.height + gap);
       const photo = photos[index];
-      drawFramedPhoto(ctx, image, photo, config, index, x, y, cardWidth, layoutRotation(config.layout, index, config.rotation), contactAspectRatio, reserveCaption);
+      drawFramedPhoto(ctx, image, photo, config, index, x, y, cardWidth, layoutRotation(config.layout, index, config.rotation), contactAspectRatio, reserveCaption, pixelScale);
     });
 
     return await createBlob(canvas, "The selected photo layout could not be exported.");

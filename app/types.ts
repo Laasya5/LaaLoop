@@ -4,7 +4,25 @@ export type AnimationType = "pop" | "slide" | "fade" | "none";
 export type OverlayBehavior = "remain" | "disappear" | "accumulate";
 export type LayoutBackground = "cream" | "blush" | "sage" | "midnight" | "lavender" | "sky" | "butter" | "white";
 export type PhotoDecoration = "none" | "sparkles" | "stars" | "hearts" | "confetti" | "flowers" | "washi" | "doodles";
-export type PhotoFilter = "color" | "black-and-white" | "warm";
+export type PhotoFilter =
+  | "original"
+  | "classic-bw"
+  | "vintage-film"
+  | "warm-retro"
+  | "soft-sepia"
+  | "cool-film"
+  | "dreamy-fade"
+  | "high-contrast"
+  | "faded-memories";
+export type ResultTheme =
+  | "classic-polaroid"
+  | "vintage-film"
+  | "minimal-editorial"
+  | "scrapbook-memories"
+  | "retro-photo-studio"
+  | "soft-romantic"
+  | "y2k-memories"
+  | "darkroom";
 
 export interface PhotoboothConfig {
   layout: LayoutType;
@@ -31,6 +49,7 @@ export interface PhotoboothConfig {
   layoutBackground: LayoutBackground;
   decoration: PhotoDecoration;
   photoFilter: PhotoFilter;
+  resultTheme: ResultTheme;
 }
 
 export interface CapturedPhoto {

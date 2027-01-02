@@ -2,15 +2,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   makeCollaborativeLayout,
+  makeFilteredIndividualPhoto,
   pairedCaptionKey,
   photoCaptionKey,
 } from "../../../layout-renderer";
-import { getPhotoFilterCss } from "../../../../photo-export";
 import { FriendsLayout, FriendsSessionState } from "../../../types";
-import { PhotoDecoration, PhotoFilter } from "../../../../types";
+import { PhotoFilter, ResultTheme } from "../../../../types";
+import ResultsStyleControls from "../../../../results-style-controls";
+import { getPhotoFilterCss, getResultTheme } from "../../../../result-themes";
 import { broadcastFriendsEvent, getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 const layouts: { id: FriendsLayout; name: string }[] = [
@@ -20,23 +22,6 @@ const layouts: { id: FriendsLayout; name: string }[] = [
   { id: "scrapbook", name: "Scrapbook" },
   { id: "horizontal-strip", name: "Horizontal strips" },
   { id: "custom", name: "Custom" },
-];
-
-const photoFilters: { id: PhotoFilter; name: string }[] = [
-  { id: "color", name: "Full color" },
-  { id: "black-and-white", name: "Black & white" },
-  { id: "warm", name: "Warm vintage" },
-];
-
-const decorations: { id: PhotoDecoration; name: string }[] = [
-  { id: "none", name: "None" },
-  { id: "hearts", name: "Hearts" },
-  { id: "stars", name: "Stars" },
-  { id: "sparkles", name: "Sparkles" },
-  { id: "flowers", name: "Flowers" },
-  { id: "confetti", name: "Confetti" },
-  { id: "washi", name: "Washi tape" },
-  { id: "doodles", name: "Doodles" },
 ];
 
 function getCaptionItems(session: FriendsSessionState, layout: FriendsLayout) {
@@ -69,16 +54,16 @@ function getCaptionItems(session: FriendsSessionState, layout: FriendsLayout) {
 export default function FriendsResultsPage() {
   const params = useParams<{ token: string }>();
   const router = useRouter();
-  const customizationInitializedForToken = useRef<string | null>(null);
   const [session, setSession] = useState<FriendsSessionState | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [selectedLayout, setSelectedLayout] = useState<FriendsLayout>("side-by-side");
   const [titleOverride, setTitleOverride] = useState<string | null>(null);
   const [captionOverrides, setCaptionOverrides] = useState<Record<string, string>>({});
-  const [photoFilter, setPhotoFilter] = useState<PhotoFilter>("color");
-  const [decoration, setDecoration] = useState<PhotoDecoration>("none");
+  const [resultTheme, setResultTheme] = useState<ResultTheme>("classic-polaroid");
+  const [photoFilter, setPhotoFilter] = useState<PhotoFilter>("original");
   const [paperColor, setPaperColor] = useState("#eee8dd");
   const [frameColor, setFrameColor] = useState("#fffdf7");
+  const [decoration, setDecoration] = useState(getResultTheme("classic-polaroid").decoration);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
 
@@ -90,12 +75,6 @@ export default function FriendsResultsPage() {
         if (!response.ok) throw new Error(data.error || "The results could not be loaded.");
         setSession(data.session);
         setSelectedLayout(data.session.selected_layout);
-        if (customizationInitializedForToken.current !== params.token) {
-          const configuration = data.session.layout_configuration;
-          if (typeof configuration?.background === "string") setPaperColor(configuration.background);
-          if (typeof configuration?.border === "string") setFrameColor(configuration.border);
-          customizationInitializedForToken.current = params.token;
-        }
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "The results could not be loaded.");
       }
@@ -120,6 +99,7 @@ export default function FriendsResultsPage() {
         const blob = await makeCollaborativeLayout(session.photos, session.participants, {
           background: paperColor,
           border: frameColor,
+          theme: resultTheme,
           photoFilter,
           decoration,
           layout: selectedLayout,
@@ -141,7 +121,7 @@ export default function FriendsResultsPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [captionOverrides, decoration, frameColor, paperColor, photoFilter, selectedLayout, session, titleOverride]);
+  }, [captionOverrides, decoration, frameColor, paperColor, photoFilter, resultTheme, selectedLayout, session, titleOverride]);
 
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -154,7 +134,7 @@ export default function FriendsResultsPage() {
       const response = await fetch(`/api/friends/sessions/${params.token}/layout`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ layout, configuration: session?.layout_configuration ?? {} }),
+        body: JSON.stringify({ layout, configuration: { ...(session?.layout_configuration ?? {}), background: paperColor, border: frameColor } }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "The layout could not be changed.");
@@ -172,6 +152,7 @@ export default function FriendsResultsPage() {
       const blob = await makeCollaborativeLayout(session.photos, session.participants, {
         background: paperColor,
         border: frameColor,
+        theme: resultTheme,
         photoFilter,
         decoration,
         layout: selectedLayout,
@@ -190,6 +171,41 @@ export default function FriendsResultsPage() {
     } finally {
       setExporting(false);
     }
+  };
+
+  const downloadIndividualPhoto = async (photoUrl: string, photoIndex: number) => {
+    try {
+      const blob = await makeFilteredIndividualPhoto(photoUrl, photoFilter);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `laaloop-photo-${String(photoIndex).padStart(2, "0")}.jpg`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The individual photo could not be downloaded.");
+    }
+  };
+
+  const selectTheme = (theme: ResultTheme) => {
+    const preset = getResultTheme(theme);
+    setResultTheme(theme);
+    setPaperColor({
+      cream: "#eee8dd", blush: "#f1dcd5", sage: "#dfe6dc", midnight: "#292923",
+      lavender: "#e5def0", sky: "#dce9ef", butter: "#f2e7c9", white: "#fffdf8",
+    }[preset.background]);
+    setFrameColor(theme === "darkroom" || theme === "retro-photo-studio" ? "#171717" : theme === "vintage-film" ? "#e9d8b8" : theme === "soft-romantic" ? "#f5e5e1" : "#fffdf7");
+    setDecoration(preset.decoration);
+    setPhotoFilter(preset.filter);
+  };
+
+  const resetThemeAndFilter = () => {
+    setResultTheme("classic-polaroid");
+    setPhotoFilter("original");
+    setPaperColor("#eee8dd");
+    setFrameColor("#fffdf7");
+    setDecoration("none");
   };
 
   const shareComposition = async () => {
@@ -240,41 +256,14 @@ export default function FriendsResultsPage() {
                 </button>
               ))}
             </div>
-            <h2 style={{ marginTop: 20 }}>Customize photo look, title and captions</h2>
-            <label className="friends-field">
-              <span>Photo color</span>
-              <select value={photoFilter} onChange={(event) => setPhotoFilter(event.target.value as PhotoFilter)}>
-                {photoFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}
-              </select>
-            </label>
-            <label className="friends-field">
-              <span>Photo frame</span>
-              <select value={frameColor} onChange={(event) => setFrameColor(event.target.value)}>
-                <option value="#fffdf7">Classic white</option>
-                <option value="#f2e7c9">Warm cream</option>
-                <option value="#f1dcd5">Blush</option>
-                <option value="#292923">Midnight</option>
-              </select>
-            </label>
-            <label className="friends-field">
-              <span>Paper color</span>
-              <select value={paperColor} onChange={(event) => setPaperColor(event.target.value)}>
-                <option value="#eee8dd">Warm cream</option>
-                <option value="#fffdf8">White</option>
-                <option value="#f1dcd5">Blush</option>
-                <option value="#dfe6dc">Sage</option>
-                <option value="#e5def0">Lavender</option>
-                <option value="#dce9ef">Sky blue</option>
-                <option value="#f2e7c9">Butter</option>
-                <option value="#292923">Midnight</option>
-              </select>
-            </label>
-            <label className="friends-field">
-              <span>Decorate the border</span>
-              <select value={decoration} onChange={(event) => setDecoration(event.target.value as PhotoDecoration)}>
-                {decorations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
-            </label>
+            <ResultsStyleControls
+              theme={resultTheme}
+              filter={photoFilter}
+              onThemeChange={selectTheme}
+              onFilterChange={setPhotoFilter}
+              onReset={resetThemeAndFilter}
+            />
+            <h2 style={{ marginTop: 20 }}>Title and captions</h2>
             <label className="friends-field">
               <span>Composition title</span>
               <input
@@ -305,10 +294,10 @@ export default function FriendsResultsPage() {
             <h2 style={{ marginTop: 20 }}>Individual photos</h2>
             <div className="friends-photos">
               {session.photos.map((photo) => (
-                <a key={photo.id} className="friends-photo" href={photo.download_url} download={`laaloop-photo-${photo.photo_index}.jpg`} style={{ color: "inherit", textDecoration: "none" }}>
+                <button key={photo.id} className="friends-photo" type="button" onClick={() => photo.download_url && void downloadIndividualPhoto(photo.download_url, photo.photo_index)} aria-label={`Download photo ${photo.photo_index} with the selected filter`}>
                   <Image src={photo.download_url || ""} alt={`Photo ${photo.photo_index}`} width={320} height={240} unoptimized style={{ filter: getPhotoFilterCss(photoFilter) }} />
                   <span>{photo.photo_index}</span>
-                </a>
+                </button>
               ))}
             </div>
             <button className="friends-secondary" style={{ width: "100%", marginTop: 12, height: 44 }} onClick={() => router.push("/friends/setup")}>Start new session</button>

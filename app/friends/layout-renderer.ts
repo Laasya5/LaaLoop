@@ -1,10 +1,12 @@
 import { FriendsLayout, FriendsParticipant, FriendsPhoto } from "./types";
-import { drawDecorations, getPhotoFilterCss } from "../photo-export";
-import { PhotoDecoration, PhotoFilter } from "../types";
+import { drawDecorations } from "../photo-export";
+import { applyPhotoFilter, drawResultThemeAccents } from "../result-themes";
+import { PhotoDecoration, PhotoFilter, ResultTheme } from "../types";
 
 export interface CollaborativeLayoutOptions {
   background: string;
   border: string;
+  theme: ResultTheme;
   photoFilter: PhotoFilter;
   decoration: PhotoDecoration;
   layout: FriendsLayout;
@@ -33,43 +35,112 @@ interface PhotoPlacement {
 }
 
 interface RenderPlacement extends PhotoPlacement {
-  image: HTMLImageElement;
+  image: DecodedPhoto;
 }
 
 interface PairedPhotoSlot {
   participantName: string;
-  image?: HTMLImageElement;
+  image?: DecodedPhoto;
 }
 
-async function loadImage(url: string) {
+interface DecodedPhoto {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  release: () => void;
+}
+
+function getRenderScale(width: number, height: number) {
+  const scale = Math.min(2, 16000 / width, 16000 / height, Math.sqrt(32_000_000 / (width * height)));
+  if (scale < 1) throw new Error("This photo composition is too large to export at high quality.");
+  return scale;
+}
+
+async function loadLogo() {
   const image = new Image();
-  image.src = url;
+  image.src = "/laaloop-logo.png";
   await image.decode();
   return image;
 }
 
-function drawContained(
+async function loadPhoto(url: string): Promise<DecodedPhoto> {
+  const response = await fetch(url, { credentials: "same-origin" });
+  if (!response.ok) throw new Error("A session photo could not be loaded.");
+  const blob = await response.blob();
+  if (typeof createImageBitmap === "function") {
+    let bitmap: ImageBitmap;
+    try {
+      bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
+    } catch {
+      bitmap = await createImageBitmap(blob);
+    }
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      release: () => bitmap.close(),
+    };
+  }
+  const urlObject = URL.createObjectURL(blob);
+  const image = new Image();
+  image.src = urlObject;
+  try {
+    await image.decode();
+    return {
+      source: image,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      release: () => {
+        image.src = "";
+        URL.revokeObjectURL(urlObject);
+      },
+    };
+  } catch (error) {
+    URL.revokeObjectURL(urlObject);
+    throw error;
+  }
+}
+
+function drawCover(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  image: DecodedPhoto,
   x: number,
   y: number,
   width: number,
   height: number,
   photoFilter: PhotoFilter,
+  pixelScale = 1,
 ) {
-  const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-  const drawWidth = image.naturalWidth * scale;
-  const drawHeight = image.naturalHeight * scale;
-  ctx.save();
-  ctx.filter = getPhotoFilterCss(photoFilter);
-  ctx.drawImage(
-    image,
-    x + (width - drawWidth) / 2,
-    y + (height - drawHeight) / 2,
-    drawWidth,
-    drawHeight,
-  );
-  ctx.restore();
+  const outputWidth = Math.max(1, Math.round(width * pixelScale));
+  const outputHeight = Math.max(1, Math.round(height * pixelScale));
+  const buffer = document.createElement("canvas");
+  buffer.width = outputWidth;
+  buffer.height = outputHeight;
+  const bufferContext = buffer.getContext("2d", { willReadFrequently: true });
+  if (!bufferContext) throw new Error("Could not prepare a session photo.");
+
+  const sourceAspect = image.width / image.height;
+  const targetAspect = outputWidth / outputHeight;
+  let sourceX = 0;
+  let sourceY = 0;
+  let sourceWidth = image.width;
+  let sourceHeight = image.height;
+  if (sourceAspect > targetAspect) {
+    sourceWidth = image.height * targetAspect;
+    sourceX = (image.width - sourceWidth) / 2;
+  } else {
+    sourceHeight = image.width / targetAspect;
+    sourceY = (image.height - sourceHeight) / 2;
+  }
+  bufferContext.imageSmoothingEnabled = true;
+  bufferContext.imageSmoothingQuality = "high";
+  bufferContext.drawImage(image.source, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, outputWidth, outputHeight);
+  if (photoFilter !== "original") {
+    const pixels = bufferContext.getImageData(0, 0, outputWidth, outputHeight);
+    applyPhotoFilter(pixels, photoFilter);
+    bufferContext.putImageData(pixels, 0, 0);
+  }
+  ctx.drawImage(buffer, x, y, width, height);
 }
 
 function drawCompositionHeader(
@@ -78,17 +149,18 @@ function drawCompositionHeader(
   options: CollaborativeLayoutOptions,
   logo: HTMLImageElement,
 ) {
+  const dark = options.background.toLowerCase() === "#292923";
   const logoWidth = 120;
   const logoHeight = logoWidth * (logo.naturalHeight / logo.naturalWidth);
   ctx.drawImage(logo, (width - logoWidth) / 2, 4, logoWidth, logoHeight);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = options.background.toLowerCase() === "#292923" ? "#d2c8b9" : "#77624e";
+  ctx.fillStyle = dark ? "#d2c8b9" : "#77624e";
   ctx.font = "600 13px Arial, sans-serif";
   ctx.fillText("FRIENDS PHOTOBOOTH", width / 2, 96);
   const title = options.title ?? options.sessionName;
   if (title) {
-    ctx.fillStyle = options.background.toLowerCase() === "#292923" ? "#fffdf7" : "#26231f";
+    ctx.fillStyle = dark ? "#fffdf7" : "#26231f";
     ctx.font = `600 ${Math.min(42, Math.max(26, Math.round(width / 48)))}px Georgia, serif`;
     ctx.fillText(title, width / 2, 132, Math.max(1, width - 48));
   }
@@ -96,7 +168,7 @@ function drawCompositionHeader(
 
 function drawPolaroid(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  image: DecodedPhoto,
   x: number,
   y: number,
   width: number,
@@ -104,7 +176,8 @@ function drawPolaroid(
   caption: string,
   paperColor: string,
   rotation = 0,
-  photoFilter: PhotoFilter = "color",
+  photoFilter: PhotoFilter = "original",
+  pixelScale = 1,
 ) {
   const safeInset = rotation
     ? Math.ceil(Math.max(width, height) * Math.sin(Math.abs(rotation)) / 2) + 2
@@ -131,7 +204,7 @@ function drawPolaroid(
   ctx.strokeStyle = "rgba(90, 72, 53, .13)";
   ctx.lineWidth = 1;
   ctx.strokeRect(cardX + 0.5, cardY + 0.5, cardWidth - 1, cardHeight - 1);
-  drawContained(ctx, image, cardX + edge, cardY + edge, cardWidth - edge * 2, imageHeight, photoFilter);
+  drawCover(ctx, image, cardX + edge, cardY + edge, cardWidth - edge * 2, imageHeight, photoFilter, pixelScale);
   ctx.fillStyle = readableTextColor(paperColor);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -151,6 +224,7 @@ function drawPairedPolaroid(
   paperColor: string,
   orientation: "side-by-side" | "top-bottom",
   photoFilter: PhotoFilter,
+  pixelScale: number,
 ) {
   const edge = 20;
   const captionHeight = 86;
@@ -189,7 +263,7 @@ function drawPairedPolaroid(
     ctx.fillStyle = "#e8e1d5";
     ctx.fillRect(sectionX, sectionY, sectionWidth, sectionHeight);
     if (slot.image) {
-      drawContained(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight, photoFilter);
+      drawCover(ctx, slot.image, sectionX, sectionY, sectionWidth, sectionHeight, photoFilter, pixelScale);
     } else {
       ctx.fillStyle = "#665b4d";
       ctx.font = "500 18px Arial, sans-serif";
@@ -265,7 +339,7 @@ function arrangePhotos(
 
 async function makePairedStrip(
   groups: ParticipantPhotoGroup[],
-  imageByPhotoId: Map<string, HTMLImageElement>,
+  imageByPhotoId: Map<string, DecodedPhoto>,
   logo: HTMLImageElement,
   options: CollaborativeLayoutOptions,
   mimeType: "image/jpeg" | "image/png",
@@ -304,7 +378,7 @@ async function makePairedStrip(
     : cardWidth - edge * 2;
   const maxPanelHeight = Math.max(220, ...frames.flatMap((frame) =>
     frame.slots.map((slot) => slot.image
-      ? imageWidth / (slot.image.naturalWidth / slot.image.naturalHeight)
+      ? imageWidth / (slot.image.width / slot.image.height)
       : 260),
   ));
   const panelHeight = Math.max(220, Math.min(480, Math.ceil(maxPanelHeight)));
@@ -318,21 +392,20 @@ async function makePairedStrip(
   const height = vertical
     ? headerHeight + frames.length * cardHeight + Math.max(0, frames.length - 1) * gap + footerHeight + outerMargin
     : headerHeight + cardHeight + footerHeight + outerMargin;
-  const maxCanvasDimension = 30000;
-  if (width > maxCanvasDimension || height > maxCanvasDimension) {
-    throw new Error("This paired strip is too large to render as one image.");
-  }
+  const pixelScale = getRenderScale(width, height);
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.ceil(width * pixelScale);
+  canvas.height = Math.ceil(height * pixelScale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas rendering is unavailable.");
+  ctx.scale(pixelScale, pixelScale);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
 
+  drawResultThemeAccents(ctx, width, height, options.theme);
   drawDecorations(ctx, width, height, options.decoration);
   drawCompositionHeader(ctx, width, options, logo);
 
@@ -356,6 +429,7 @@ async function makePairedStrip(
       options.border || "#fffdf7",
       orientation,
       options.photoFilter,
+      pixelScale,
     );
   });
 
@@ -389,32 +463,26 @@ export async function makeCollaborativeLayout(
   }
 
   const groups = orderedParticipants(photos, participants);
-  const imageByPhotoId = new Map<string, HTMLImageElement>();
-  const [loaded, logo] = await Promise.all([
-    Promise.all(photos.map(async (photo) => {
-      const image = await loadImage(photo.download_url!);
-      imageByPhotoId.set(photo.id, image);
-      return image;
-    })),
-    loadImage("/laaloop-logo.png"),
-  ]);
-  if (options.layout === "side-by-side" || options.layout === "horizontal-strip") {
-    try {
-      return await makePairedStrip(groups, imageByPhotoId, logo, options, mimeType);
-    } finally {
-      loaded.forEach((image) => {
-        image.src = "";
-      });
-      logo.src = "";
-    }
+  const imageResults = await Promise.allSettled(photos.map((photo) => loadPhoto(photo.download_url!)));
+  const loaded = imageResults.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+  const failedImage = imageResults.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  if (failedImage) {
+    loaded.forEach((image) => image.release());
+    throw failedImage.reason;
   }
-
-  const arranged = arrangePhotos(options.layout, groups);
-  const placements: RenderPlacement[] = arranged.placements.map((placement) => {
-    const image = imageByPhotoId.get(placement.photo.id);
-    if (!image) throw new Error("A photo could not be prepared for the layout.");
-    return { ...placement, image };
-  });
+  const imageByPhotoId = new Map(photos.map((photo, index) => [photo.id, loaded[index]]));
+  let logo: HTMLImageElement | null = null;
+  try {
+    logo = await loadLogo();
+    if (options.layout === "side-by-side" || options.layout === "horizontal-strip") {
+      return await makePairedStrip(groups, imageByPhotoId, logo, options, mimeType);
+    }
+    const arranged = arrangePhotos(options.layout, groups);
+    const placements: RenderPlacement[] = arranged.placements.map((placement) => {
+      const image = imageByPhotoId.get(placement.photo.id);
+      if (!image) throw new Error("A photo could not be prepared for the layout.");
+      return { ...placement, image };
+    });
 
   const headerHeight = 160;
   const footerHeight = 72;
@@ -426,34 +494,33 @@ export async function makeCollaborativeLayout(
   const columnWidths = Array.from({ length: arranged.columns }, () => columnWidth);
   const contentWidth = columnWidths.reduce((sum, width) => sum + width, 0)
     + gap * Math.max(0, arranged.columns - 1);
-  const rowHeights = Array.from({ length: rowCount }, (_, row) => {
-    const rowPlacements = placements.filter((item) => item.row === row);
-    const maxImageHeight = Math.max(...rowPlacements.map((item) =>
-      columnWidth / (item.image.naturalWidth / item.image.naturalHeight)), 260);
-    const imageSlotHeight = Math.max(260, Math.min(900, Math.ceil(maxImageHeight)));
-    const captionHeight = Math.max(66, Math.round(columnWidth * 0.15));
-    return imageSlotHeight + captionHeight + Math.max(28, Math.round(columnWidth * 0.07));
-  });
+    const rowHeights = Array.from({ length: rowCount }, (_, row) => {
+      const rowPlacements = placements.filter((item) => item.row === row);
+      const maxImageHeight = Math.max(...rowPlacements.map((item) =>
+        columnWidth / (item.image.width / item.image.height)), 260);
+      const imageSlotHeight = Math.max(260, Math.min(900, Math.ceil(maxImageHeight)));
+      const captionHeight = Math.max(66, Math.round(columnWidth * 0.15));
+      return imageSlotHeight + captionHeight + Math.max(28, Math.round(columnWidth * 0.07));
+    });
 
   const contentHeight = rowHeights.reduce((sum, height) => sum + height, 0)
     + gap * Math.max(0, rowCount - 1);
   const width = Math.max(1, contentWidth + outerMargin * 2);
   const height = headerHeight + contentHeight + footerHeight + outerMargin;
-  const maxCanvasDimension = 30000;
-  if (width > maxCanvasDimension || height > maxCanvasDimension) {
-    throw new Error("This photo set is too large to render in one image. Try fewer photos per participant.");
-  }
+  const pixelScale = getRenderScale(width, height);
 
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.ceil(width * pixelScale);
+  canvas.height = Math.ceil(height * pixelScale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas rendering is unavailable.");
+  ctx.scale(pixelScale, pixelScale);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = options.background;
   ctx.fillRect(0, 0, width, height);
 
+  drawResultThemeAccents(ctx, width, height, options.theme);
   drawDecorations(ctx, width, height, options.decoration);
   drawCompositionHeader(ctx, width, options, logo);
 
@@ -492,6 +559,7 @@ export async function makeCollaborativeLayout(
       options.border || "#fffdf7",
       rotation,
       options.photoFilter,
+      pixelScale,
     );
   });
 
@@ -510,10 +578,35 @@ export async function makeCollaborativeLayout(
       mimeType,
       mimeType === "image/jpeg" ? 0.94 : undefined,
     );
-  }).finally(() => {
-    loaded.forEach((image) => {
-      image.src = "";
-    });
-    logo.src = "";
   });
+  } finally {
+    loaded.forEach((image) => image.release());
+    if (logo) logo.src = "";
+  }
+}
+
+export async function makeFilteredIndividualPhoto(url: string, filter: PhotoFilter): Promise<Blob> {
+  const image = await loadPhoto(url);
+  try {
+    if (image.width > 16000 || image.height > 16000 || image.width * image.height > 32_000_000) {
+      throw new Error("This individual photo is too large to export.");
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas rendering is unavailable.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    drawCover(ctx, image, 0, 0, canvas.width, canvas.height, filter);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error("The individual photo could not be exported.")),
+        "image/jpeg",
+        0.94,
+      );
+    });
+  } finally {
+    image.release();
+  }
 }

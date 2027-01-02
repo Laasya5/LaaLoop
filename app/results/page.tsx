@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, RefreshCcw, Trash2 } from "lucide-react";
 import { clearSessionResult, defaultConfig, getSessionResult, saveConfig, SessionResult } from "../session-store";
-import { getPhotoFilterCss, makeFramedPhoto, makePhotoLayout } from "../photo-export";
-import { LayoutType, PhotoboothConfig } from "../types";
+import { makeFramedPhoto, makePhotoLayout } from "../photo-export";
+import { LayoutType, PhotoboothConfig, ResultTheme } from "../types";
+import ResultsStyleControls from "../results-style-controls";
+import { getPhotoFilterCss, getResultTheme } from "../result-themes";
 
 const layouts: { id: LayoutType; name: string }[] = [
   { id: "polaroids", name: "Polaroids" },
@@ -38,6 +40,28 @@ export default function ResultsPage() {
 
   const updateConfig = (patch: Partial<PhotoboothConfig>) => {
     setConfig((current) => ({ ...current, ...patch }));
+  };
+
+  const selectTheme = (theme: ResultTheme) => {
+    const preset = getResultTheme(theme);
+    updateConfig({
+      resultTheme: theme,
+      frame: preset.frame,
+      layoutBackground: preset.background,
+      decoration: preset.decoration,
+      photoFilter: preset.filter,
+    });
+  };
+
+  const resetThemeAndFilter = () => {
+    const preset = getResultTheme("classic-polaroid");
+    updateConfig({
+      resultTheme: preset.id,
+      frame: preset.frame,
+      layoutBackground: preset.background,
+      decoration: preset.decoration,
+      photoFilter: "original",
+    });
   };
 
   useEffect(() => {
@@ -131,9 +155,26 @@ export default function ResultsPage() {
       </nav>
       <div className="results-grid">
         <section>
+          <section className="results-composition-card">
+            <div className="results-composition-heading">
+              <div>
+                <h2>Your finished photo layout</h2>
+                <p>Changes appear here and in the downloaded image.</p>
+              </div>
+              <span>{config.layout.replace("-", " ")}</span>
+            </div>
+            {layoutPreviewUrl
+              ? <Image className="results-composition-preview" src={layoutPreviewUrl} alt={`Live preview of your ${config.layout} photo layout`} width={1200} height={900} unoptimized />
+              : <div className="layout-preview-loading">{layoutPreviewError || "Preparing preview…"}</div>}
+            {layoutPreviewError && <p role="alert" className="error-banner">{layoutPreviewError}</p>}
+            <button className="download-button" onClick={() => void downloadLayout()} disabled={exportingLayout || !layoutPreviewUrl}>
+              <Download size={17} /> {exportingLayout ? "Preparing download…" : "Download photo layout"}
+            </button>
+          </section>
           <div className="result-video-card">
             <video src={result.videoUrl} controls autoPlay playsInline />
           </div>
+          <p className="results-video-note">Your recorded video stays original; photo themes and filters apply to the photo layout.</p>
           <a className="download-button result-video-download" href={result.videoUrl} download={`laaloop-session.${extension}`}>
             <Download size={17} /> Download video
           </a>
@@ -181,8 +222,16 @@ export default function ResultsPage() {
             </div>
           </section>
 
+          <ResultsStyleControls
+            theme={config.resultTheme}
+            filter={config.photoFilter}
+            onThemeChange={selectTheme}
+            onFilterChange={(photoFilter) => updateConfig({ photoFilter })}
+            onReset={resetThemeAndFilter}
+          />
+
           <section className="result-photo-section">
-            <h2>Decorate your layout</h2>
+            <h2>Fine-tune your layout</h2>
             <label className="control">Photo frame
               <select value={config.frame} onChange={(e) => updateConfig({ frame: e.target.value as PhotoboothConfig["frame"] })}>
                 <option value="polaroid">Polaroid</option><option value="white">White border</option><option value="black">Black border</option><option value="vintage">Vintage</option><option value="borderless">Borderless</option>
@@ -202,11 +251,6 @@ export default function ResultsPage() {
                 </select>
               </label>
             </div>
-            <label className="control">Photo color
-              <select value={config.photoFilter} onChange={(e) => updateConfig({ photoFilter: e.target.value as PhotoboothConfig["photoFilter"] })}>
-                <option value="color">Full color</option><option value="black-and-white">Black &amp; white</option><option value="warm">Warm vintage</option>
-              </select>
-            </label>
             <label className="control">Session title · default photo caption
               <input value={config.title} onChange={(e) => updateConfig({ title: e.target.value })} maxLength={48} />
             </label>
@@ -222,17 +266,6 @@ export default function ResultsPage() {
             </label>
           </section>
 
-          <section className="layout-download-preview">
-            <h2>Download preview</h2>
-            <p>{config.layout.replace("-", " ")} · one image file</p>
-            {layoutPreviewUrl
-              ? <Image className="layout-preview-image" src={layoutPreviewUrl} alt={`Preview of the ${config.layout} photo layout download`} width={900} height={650} unoptimized />
-              : <div className="layout-preview-loading">{layoutPreviewError || "Preparing preview…"}</div>}
-            {layoutPreviewError && layoutPreviewUrl && <p role="alert" className="error-banner">{layoutPreviewError}</p>}
-            <button className="download-button" onClick={() => void downloadLayout()} disabled={exportingLayout || !layoutPreviewUrl}>
-              <Download size={17} /> {exportingLayout ? "Preparing download…" : "Download photo layout"}
-            </button>
-          </section>
           {downloadError && <p role="alert" className="error-banner">{downloadError}</p>}
 
           <div className="download-row">
